@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Sparkles } from "lucide-react";
 import http, { getErrorMessage } from "../api/http";
 
@@ -56,7 +57,14 @@ export default function AssistantPage() {
         </form>
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-900">AI guidance</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-slate-900">AI guidance</h2>
+          {result?.incidentId && (
+            <Link to={`/tickets/${result.incidentId}`} className="text-sm font-semibold text-indigo-700 hover:underline">
+              Open in Incidents →
+            </Link>
+          )}
+        </div>
         {!result && <div className="mt-6 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">{busy ? "Retrieving memories and generating guidance…" : "Submit an incident to see evidence-based recommendations."}</div>}
         {result && <div className="mt-5 space-y-5">
           <div className="rounded-lg bg-slate-50 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Likely diagnosis</p><p className="mt-2 text-sm leading-6 text-slate-800">{result.diagnosis}</p></div>

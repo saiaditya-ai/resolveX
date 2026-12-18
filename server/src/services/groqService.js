@@ -1,16 +1,30 @@
 const { AppError } = require("../utils/AppError");
 
-function sanitizeText(value) {
-  return String(value || "").replace(/[\r\n]+/g, " ").slice(0, 10000);
+const MAX_EVIDENCE_MEMORIES = 15;
+const MAX_MEMORY_CHARS = 600;
+const MAX_EVIDENCE_CHARS = 10000;
+
+function sanitizeText(value, maxChars = 10000) {
+  return String(value || "").replace(/[\r\n]+/g, " ").slice(0, maxChars);
+}
+
+function buildEvidence(memories) {
+  const lines = [];
+  let totalChars = 0;
+  for (const memory of memories.slice(0, MAX_EVIDENCE_MEMORIES)) {
+    const line = `${lines.length + 1}. [memory id: ${memory.id || "unknown"}] ${sanitizeText(memory.text, MAX_MEMORY_CHARS)}`;
+    if (lines.length > 0 && totalChars + line.length + 1 > MAX_EVIDENCE_CHARS) break;
+    lines.push(line);
+    totalChars += line.length + 1;
+  }
+  return { text: lines.join("\n"), count: lines.length };
 }
 
 async function analyze(config, incident, memories) {
   if (!config.groqApiKey) {
     throw new AppError(503, "GROQ_NOT_CONFIGURED", "Groq is not configured. Set GROQ_API_KEY on the server.");
   }
-  const evidence = memories.map((memory, index) =>
-    `${index + 1}. [memory id: ${memory.id || "unknown"}] ${sanitizeText(memory.text)}`
-  ).join("\n");
+  const evidence = buildEvidence(memories);
   const system = [
     "You are ResolveIQ, an incident-response assistant.",
     "Use retrieved Hindsight memories only as evidence. Never invent prior incidents or claim a fix is verified.",
@@ -25,8 +39,8 @@ async function analyze(config, incident, memories) {
     `Environment: ${sanitizeText(incident.environment) || "Not specified"}`,
     `Description/symptoms: ${sanitizeText(incident.description)}`,
     `Error/log excerpt: ${sanitizeText(incident.errorDetails) || "Not provided"}`,
-    `Retrieved Hindsight memories (${memories.length}):`,
-    evidence || "None. Clearly state that no relevant Hindsight memory was retrieved.",
+    `Retrieved Hindsight memories (${evidence.count} of ${memories.length}):`,
+    evidence.text || "None. Clearly state that no relevant Hindsight memory was retrieved.",
   ].join("\n");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
@@ -49,7 +63,9 @@ async function analyze(config, incident, memories) {
       signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new AppError(502, "GROQ_REQUEST_FAILED", "Groq could not generate incident guidance.");
+    if (!response.ok) {
+      throw new AppError(502, "GROQ_REQUEST_FAILED", payload?.error?.message || "Groq could not generate incident guidance.");
+    }
     const content = payload.choices?.[0]?.message?.content;
     if (!content) throw new AppError(502, "GROQ_EMPTY_RESPONSE", "Groq returned no incident guidance.");
     const parsed = JSON.parse(content);

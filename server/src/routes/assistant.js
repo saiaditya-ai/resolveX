@@ -54,35 +54,54 @@ router.post("/analyze", asyncHandler(async (req, res, next) => {
     });
   }
   const guidance = await groq.analyze(req.app.locals.config, incident, recall.memories);
+  const analysisEntry = {
+    diagnosis: guidance.diagnosis,
+    likelyCauses: guidance.likelyCauses,
+    investigationSteps: guidance.investigationSteps,
+    suggestedRemediation: guidance.suggestedRemediation,
+    confidence: guidance.confidence,
+    memoryUsed: recall.memories.length > 0,
+    memories: recall.memories,
+  };
+  const memoryActivityEntry = {
+    type: "recall",
+    query: [incident.title, incident.service, incident.description, incident.errorDetails].filter(Boolean).join("\n"),
+    bankId: req.app.locals.config.hindsightBankId,
+    memoryIds: recall.memories.map((memory) => memory.id).filter(Boolean),
+    success: true,
+    message: `${recall.memories.length} memories recalled`,
+  };
+  let incidentId = parsed.data.incidentId || null;
+  if (incidentId) {
+    await Ticket.findByIdAndUpdate(incidentId, {
+      $push: {
+        aiAnalyses: analysisEntry,
+        memoryActivity: memoryActivityEntry,
+      },
+    });
+  } else {
+    const created = await Ticket.create({
+      title: parsed.data.title,
+      service: parsed.data.service || "General",
+      description: parsed.data.description,
+      environment: parsed.data.environment || "",
+      errorDetails: parsed.data.errorDetails || "",
+      category: "Technical",
+      priority: "Medium",
+      status: "Open",
+      createdBy: req.user.id,
+      aiAnalyses: [analysisEntry],
+      memoryActivity: [memoryActivityEntry],
+    });
+    incidentId = created._id.toString();
+  }
   const result = {
     ...guidance,
+    incidentId,
     priorIncidentMatches: recall.memories,
     memoryUsed: recall.memories.length > 0,
     memoryReferences: recall.memories.map((memory) => memory.id).filter(Boolean),
   };
-  if (parsed.data.incidentId) {
-    await Ticket.findByIdAndUpdate(parsed.data.incidentId, {
-      $push: {
-        aiAnalyses: {
-          diagnosis: guidance.diagnosis,
-          likelyCauses: guidance.likelyCauses,
-          investigationSteps: guidance.investigationSteps,
-          suggestedRemediation: guidance.suggestedRemediation,
-          confidence: guidance.confidence,
-          memoryUsed: recall.memories.length > 0,
-          memories: recall.memories,
-        },
-        memoryActivity: {
-          type: "recall",
-          query: [incident.title, incident.service, incident.description, incident.errorDetails].filter(Boolean).join("\n"),
-          bankId: req.app.locals.config.hindsightBankId,
-          memoryIds: recall.memories.map((memory) => memory.id).filter(Boolean),
-          success: true,
-          message: `${recall.memories.length} memories recalled`,
-        },
-      },
-    });
-  }
   res.json({ data: result });
 }));
 

@@ -29,7 +29,7 @@ const ticketSchema = new mongoose.Schema(
       memories: [{
         id: String,
         text: String,
-        type: String,
+        type: { type: String },
         context: String,
       }],
       createdAt: { type: Date, default: Date.now },
